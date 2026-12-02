@@ -111,6 +111,7 @@
   <div id="settingsBox">
     <div class="shead"><b>설정</b><button class="link" id="closeSet" type="button">닫기</button></div>
     <div class="help">곡마다 유튜브 링크를 붙여넣고, 시작 위치를 적으면 돼요. 시작 위치는 1:23 또는 83(초) 형식이에요.
+      재생목록 링크는 &index=3 처럼 번호를 붙이면 그 순번의 곡이 나와요.
       링크 끝에 t=83 이 붙어 있고 시작 위치를 비워 두면 그 시간부터 시작해요. 입력하면 이 브라우저에 자동 저장돼요.</div>
     <div id="rows"></div>
     <div class="row">
@@ -132,7 +133,25 @@
     "Insulin overdose", "Intro", "Mushroom"
   ];
   // 코드에 직접 넣어 두고 싶으면: "곡명": { url: "유튜브링크", start: "0:30" }
-  var presets = {};
+  var PL_ALBUM = "https://www.youtube.com/playlist?list=OLAK5uy_khP4tSdkkVbKsHTk0jhroA5TRzzqgmB3Q"; // 정규 1집 Nyteh (10곡)
+  var PL_EP = "https://www.youtube.com/playlist?list=OLAK5uy_knbfctDixZqr8zubcE8Eicy-ks7YAsnP4"; // EP Good man (5곡)
+  var presets = {
+    "Intro": { url: PL_ALBUM + "&index=1", start: "" },
+    "춤추는 소설가": { url: PL_ALBUM + "&index=2", start: "" },
+    "Palisade": { url: PL_ALBUM + "&index=3", start: "" },
+    "BENNY": { url: PL_ALBUM + "&index=4", start: "" },
+    "낙타": { url: PL_ALBUM + "&index=5", start: "" },
+    "Mushroom": { url: PL_ALBUM + "&index=6", start: "" },
+    "Finn": { url: PL_ALBUM + "&index=7", start: "" },
+    "Bloom": { url: PL_ALBUM + "&index=8", start: "" },
+    "Insulin overdose": { url: PL_ALBUM + "&index=9", start: "" },
+    "Funny": { url: PL_ALBUM + "&index=10", start: "" },
+    "With or without you": { url: PL_EP + "&index=1", start: "" },
+    "Good man": { url: PL_EP + "&index=2", start: "" },
+    "Game": { url: PL_EP + "&index=3", start: "" },
+    "행복한 선인장": { url: PL_EP + "&index=4", start: "" },
+    "Cozy day": { url: PL_EP + "&index=5", start: "" }
+  };
 
   var S, undoStack = [], finished = false;
   var players = { L: null, R: null }, ready = { L: false, R: false }, shown = { L: -1, R: -1 };
@@ -170,6 +189,15 @@
     if (m) return m[1];
     return /^[\w-]{11}$/.test(u) ? u : '';
   }
+  // 영상 링크 또는 재생목록 링크(list=, index= 는 1부터)
+  function parseSrc(u) {
+    var id = parseId(u);
+    if (id) return { id: id };
+    var l = (u || '').match(/[?&]list=([\w-]+)/);
+    if (!l) return null;
+    var i = ((u || '').match(/[?&]index=(\d+)/) || [])[1];
+    return { list: l[1], index: Math.max(0, (+i || 1) - 1) };
+  }
   function startOf(m) {
     var s = parseTime(m.start);
     if (s) return s;
@@ -189,11 +217,37 @@
           onStateChange: function (e) {
             // 한쪽이 재생되면 다른 쪽은 멈춤
             if (e.data === 1 && ready[other] && players[other].pauseVideo) players[other].pauseVideo();
+            // 재생목록으로 불러온 경우: 영상 ID를 알아낸 뒤 그 곡 하나만 다시 준비 (다음 곡 자동재생 방지)
+            if (e.data === 5 && pending[k]) {
+              var pd = pending[k], ids = null;
+              pending[k] = null;
+              try { ids = players[k].getPlaylist(); } catch (x) {}
+              if (ids && ids.length) {
+                plCache[pd.list] = ids;
+                if (ids[pd.index]) players[k].cueVideoById({ videoId: ids[pd.index], startSeconds: pd.start });
+              }
+            }
+          },
+          onError: function () {
+            // 재생할 수 없는 영상이면 제목을 큰 글씨로
+            $('wrap' + k).className = 'vwrap empty';
+            $('side' + k).className = 'side empty';
           }
         }
       });
     });
   };
+
+  var plCache = {}, pending = { L: null, R: null };
+  function cueSrc(side, src, st) {
+    var p = players[side];
+    pending[side] = null;
+    if (src.id) { p.cueVideoById({ videoId: src.id, startSeconds: st }); return; }
+    var ids = plCache[src.list];
+    if (ids && ids[src.index]) { p.cueVideoById({ videoId: ids[src.index], startSeconds: st }); return; }
+    pending[side] = { list: src.list, index: src.index, start: st };
+    p.cuePlaylist({ listType: 'playlist', list: src.list, index: src.index, startSeconds: st });
+  }
 
   function cur(side) { return side === 'L' ? S.lst[S.c1][S.h1] : S.lst[S.c2][S.h2]; }
 
@@ -202,7 +256,7 @@
     ['L', 'R'].forEach(function (side) {
       var idx = cur(side);
       if (shown[side] === idx) return;
-      var m = media[songs[idx]] || {}, id = parseId(m.url), p = players[side];
+      var m = media[songs[idx]] || {}, id = parseSrc(m.url), p = players[side];
       // 영상이 없으면 제목을 큰 글씨로 표시
       $('wrap' + side).className = 'vwrap' + (id ? '' : ' empty');
       $('side' + side).className = 'side' + (id ? '' : ' empty');
@@ -212,7 +266,7 @@
         if (ready[side]) { try { p.stopVideo(); } catch (e) {} }
       } else if (ready[side]) {
         shown[side] = idx;
-        p.cueVideoById({ videoId: id, startSeconds: startOf(m) });
+        cueSrc(side, id, startOf(m));
       }
     });
   }
@@ -354,7 +408,7 @@
       var hint = document.createElement('div'); hint.className = 'hint';
       function update() {
         media[name] = { url: url.value.trim(), start: st.value.trim() };
-        hint.textContent = url.value.trim() && !parseId(url.value) ? '유튜브 링크를 확인해 주세요.' : '';
+        hint.textContent = url.value.trim() && !parseSrc(url.value) ? '유튜브 링크를 확인해 주세요.' : '';
         saveMedia();
         $('bk').value = JSON.stringify(media);
         ['L', 'R'].forEach(function (k) { if (shown[k] === idx) shown[k] = -1; });
