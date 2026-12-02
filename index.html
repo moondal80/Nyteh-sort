@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nyteh 노래 취향 소트</title>
+<style>
+  body {
+    margin: 0; padding: 1rem;
+    font-family: '돋움', Dotum, sans-serif;
+    background: #fff; color: #000; text-align: center;
+  }
+  h1 { font-size: 16px; margin: 10px 0 16px; }
+
+  #mainTable {
+    width: 100%; max-width: 440px; margin: 0 auto;
+    border-collapse: separate; border-spacing: 8px 6px;
+    font-size: 14px; line-height: 1.4; table-layout: fixed;
+  }
+  #battleNumber { padding-bottom: 8px; font-size: 13px; }
+  #bar { width: 60%; height: 8px; margin: 6px auto 0; border: 1px solid #000; background: #fff; }
+  #barFill { height: 100%; width: 0; background: #000; }
+  #leftField, #rightField, .middleField {
+    border: 1px solid #000; background: #fff;
+    vertical-align: middle; text-align: center; cursor: pointer;
+    word-break: keep-all; overflow-wrap: anywhere; padding: 6px;
+  }
+  #leftField, #rightField { height: 170px; width: 40%; font-size: 17px; font-weight: bold; }
+  .middleField { height: 82px; width: 20%; font-size: 13px; }
+  #leftField:hover, #rightField:hover, .middleField:hover { background: #eee; }
+  #leftField:active, #rightField:active, .middleField:active { background: #ddd; }
+
+  #undoBtn {
+    margin-top: 10px; font-family: inherit; font-size: 12px;
+    background: none; border: none; color: #666; text-decoration: underline; cursor: pointer;
+  }
+  #undoBtn:disabled { color: #bbb; text-decoration: none; cursor: default; }
+
+  #resultArea { display: none; margin: 0 auto; max-width: 440px; }
+  #resultArea table { width: 240px; margin: 0 auto; border-collapse: collapse; font-size: 14px; }
+  #resultArea th { background: #000; color: #fff; padding: 3px 6px; font-weight: normal; }
+  #resultArea td { border: 1px solid #000; padding: 4px 8px; }
+  #resultArea td.no { text-align: right; width: 50px; }
+  #resultArea td.name { text-align: left; }
+  .btns { margin-top: 12px; }
+  .btns button {
+    font-family: inherit; font-size: 13px; padding: 5px 12px;
+    background: #fff; border: 1px solid #000; cursor: pointer; margin: 0 3px;
+  }
+  .btns button:hover { background: #eee; }
+  #copyMsg { height: 18px; margin-top: 6px; font-size: 12px; color: #444; }
+
+  #info { margin-top: 24px; font-size: 12px; line-height: 1.5; }
+  #info p { margin: 2px 0; }
+</style>
+</head>
+<body>
+
+  <h1>Nyteh 노래 취향 소트</h1>
+
+  <div id="battleArea">
+    <table id="mainTable">
+      <tr><td id="battleNumber" colspan="3">&nbsp;<div id="bar"><div id="barFill"></div></div></td></tr>
+      <tr>
+        <td id="leftField" rowspan="2">&nbsp;</td>
+        <td class="middleField" id="bothBtn">둘 다 좋다</td>
+        <td id="rightField" rowspan="2">&nbsp;</td>
+      </tr>
+      <tr>
+        <td class="middleField" id="skipBtn">모르겠다</td>
+      </tr>
+    </table>
+    <button id="undoBtn" type="button">되돌리기</button>
+  </div>
+
+  <div id="resultArea">
+    <table id="rankTable"></table>
+    <div class="btns">
+      <button id="copyBtn" type="button">결과 복사하기</button>
+      <button id="restartBtn" type="button">다시 하기</button>
+    </div>
+    <div id="copyMsg"></div>
+  </div>
+
+  <div id="info">
+    <p>나이테 첫 돌 축하해요!</p>
+  </div>
+
+<script>
+  var songs = [
+    "With or without you",
+    "춤추는 소설가",
+    "행복한 선인장",
+    "Palisade",
+    "낙타",
+    "Good man",
+    "Cozy day",
+    "Game",
+    "BENNY",
+    "Bloom",
+    "Finn",
+    "Funny",
+    "Insulin overdose",
+    "Intro",
+    "Mushroom"
+  ];
+
+  var S, undoStack = [], finished = false;
+  function $(id) { return document.getElementById(id); }
+
+  function init() {
+    var lst = [songs.map(function (_, i) { return i; })], parent = [-1], total = 0;
+    for (var i = 0; i < lst.length; i++) {
+      var arr = lst[i];
+      if (arr.length >= 2) {
+        var mid = Math.ceil(arr.length / 2);
+        lst.push(arr.slice(0, mid)); parent.push(i); total += mid;
+        lst.push(arr.slice(mid));    parent.push(i); total += arr.length - mid;
+      }
+    }
+    S = {
+      lst: lst, parent: parent, total: total,
+      rec: Array(songs.length).fill(0),
+      equal: Array(songs.length + 1).fill(-1),
+      c1: lst.length - 2, c2: lst.length - 1,
+      h1: 0, h2: 0, nrec: 0, q: 0, base: 0
+    };
+    undoStack = []; finished = false;
+    $('battleArea').style.display = '';
+    $('resultArea').style.display = 'none';
+    $('copyMsg').textContent = '';
+    render();
+  }
+
+  function push(idx, pos) { S.rec[S.nrec++] = S.lst[idx][pos]; }
+
+  function choose(flag) {
+    if (finished) return;
+    undoStack.push(JSON.stringify(S));
+    if (flag < 0) push(S.c1, S.h1++);
+    else if (flag > 0) push(S.c2, S.h2++);
+    else {
+      push(S.c1, S.h1++);
+      S.equal[S.rec[S.nrec - 1]] = S.lst[S.c2][S.h2];
+      push(S.c2, S.h2++);
+    }
+    while (S.h1 < S.lst[S.c1].length && S.h2 === S.lst[S.c2].length) push(S.c1, S.h1++);
+    while (S.h2 < S.lst[S.c2].length && S.h1 === S.lst[S.c1].length) push(S.c2, S.h2++);
+    if (S.h1 === S.lst[S.c1].length && S.h2 === S.lst[S.c2].length) {
+      var len = S.lst[S.c1].length + S.lst[S.c2].length;
+      S.lst[S.parent[S.c1]] = S.rec.slice(0, len);
+      S.lst.pop(); S.lst.pop(); S.parent.pop(); S.parent.pop();
+      S.c1 -= 2; S.c2 -= 2;
+      S.h1 = S.h2 = S.nrec = 0;
+      S.rec.fill(0);
+      S.base += len;
+    }
+    S.q++;
+    if (S.c1 < 0) showResult(); else render();
+  }
+
+  function undo() {
+    if (!undoStack.length) return;
+    S = JSON.parse(undoStack.pop());
+    finished = false;
+    $('battleArea').style.display = '';
+    $('resultArea').style.display = 'none';
+    render();
+  }
+
+  function render() {
+    var pct = Math.min(100, Math.floor((S.base + S.nrec) * 100 / S.total));
+    $('battleNumber').firstChild.nodeValue = 'Battle No.' + (S.q + 1) + ' / ' + pct + '% sorted.';
+    $('barFill').style.width = pct + '%';
+    $('leftField').textContent = songs[S.lst[S.c1][S.h1]];
+    $('rightField').textContent = songs[S.lst[S.c2][S.h2]];
+    $('undoBtn').disabled = undoStack.length === 0;
+  }
+
+  function getRanking() {
+    var order = S.lst[0], out = [], rank = 1, same = 1;
+    for (var i = 0; i < order.length; i++) {
+      out.push({ rank: rank, name: songs[order[i]] });
+      if (i < order.length - 1) {
+        if (S.equal[order[i]] === order[i + 1]) same++;
+        else { rank += same; same = 1; }
+      }
+    }
+    return out;
+  }
+
+  function showResult() {
+    finished = true;
+    var html = '<tr><th>순위</th><th>노래</th></tr>';
+    getRanking().forEach(function (r) {
+      html += '<tr><td class="no">' + r.rank + '</td><td class="name">' + r.name + '</td></tr>';
+    });
+    $('rankTable').innerHTML = html;
+    $('battleArea').style.display = 'none';
+    $('resultArea').style.display = 'block';
+  }
+
+  // 복사용: 순위 텍스트만
+  function resultText() {
+    var lines = ['[Nyteh 노래 취향 소트 결과]'];
+    getRanking().forEach(function (r) { lines.push(r.rank + '위 ' + r.name); });
+    return lines.join('\n');
+  }
+
+  function msg(t) {
+    $('copyMsg').textContent = t;
+    setTimeout(function () { $('copyMsg').textContent = ''; }, 2000);
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    msg(ok ? '복사되었습니다.' : '복사에 실패했습니다.');
+  }
+
+  function copyResult() {
+    var text = resultText();
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text)
+        .then(function () { msg('복사되었습니다.'); })
+        .catch(function () { fallbackCopy(text); });
+    } else fallbackCopy(text);
+  }
+
+  $('leftField').onclick = function () { choose(-1); };
+  $('rightField').onclick = function () { choose(1); };
+  $('bothBtn').onclick = function () { choose(0); };
+  $('skipBtn').onclick = function () { choose(0); };
+  $('undoBtn').onclick = undo;
+  $('copyBtn').onclick = copyResult;
+  $('restartBtn').onclick = init;
+
+  init();
+</script>
+</body>
+</html>
